@@ -150,6 +150,7 @@ input[type=date]{width:100%;font:16px Sora,sans-serif;padding:9px 12px;border-ra
     <div id="hist"></div>
     <div class="row" style="margin-top:12px">
       <button id="newWeek">Começar próxima semana</button>
+      <button id="histPdf">Baixar histórico em PDF</button>
       <button id="bkOut">Baixar backup</button>
       <label class="btn" for="bkIn" style="display:inline-flex;align-items:center;margin:0;color:var(--ink);font-size:16px">Restaurar backup</label><input type="file" id="bkIn" accept=".json,application/json" hidden>
     </div>
@@ -290,6 +291,39 @@ async function cloudSync(){
 function showPin(){const ok=!!(CLOUD_URL&&HS.pin);$('cloudPin').hidden=!CLOUD_URL||ok;$('cloudOff').hidden=!ok}
 function markSave(date){HS.pending[date]='save';saveH();cloudSync()}
 function markDel(date){HS.pending[date]='delete';saveH();cloudSync()}
+
+/* ---------- histórico em PDF ---------- */
+const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+async function histPDF(){
+  const ws=[...HS.weeks].sort((a,b)=>a.date<b.date?-1:1);
+  if(!ws.length){msg('O histórico ainda está vazio.');return}
+  msg('Gerando o PDF…');
+  try{
+    if(!window.jspdf)await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
+    if(!window.jspdf.jsPDF.API.autoTable)await loadScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js');
+  }catch(e){msg('Não consegui carregar o gerador de PDF. Confira a internet e tente de novo.');return}
+  const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'}),W=210,M=14;
+  const head=()=>{doc.setFillColor(11,11,11);doc.rect(0,0,W,24,'F');
+    if(imgs.full){try{doc.addImage(tint(imgs.full,'#ffffff').toDataURL('image/png'),'PNG',M,4,16,16*imgs.full.height/imgs.full.width)}catch(e){}}
+    doc.setTextColor(255,255,255);doc.setFont('helvetica','bold');doc.setFontSize(16);doc.text('Histórico de aulas',M+22,12);
+    doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(245,184,15);
+    const hoje=new Date();doc.text(`${ws.length} semana${ws.length===1?'':'s'} · gerado em ${pad2(hoje.getDate())}/${pad2(hoje.getMonth()+1)}/${hoje.getFullYear()}`,M+22,18)};
+  head();let y=32;
+  for(const w of ws){
+    const rows=w.days.map((d,i)=>d.on?[DAYS[i],d.aq||'—',d.gm||'—',d.si||'—']:null).filter(Boolean);
+    if(y>250){doc.addPage();head();y=32}
+    doc.setTextColor(11,11,11);doc.setFont('helvetica','bold');doc.setFontSize(12);
+    doc.text(`Semana de ${ddmm(w.date)}/${w.date.slice(0,4)}`,M,y);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90,90,90);
+    doc.text(w.period||'',W-M,y,{align:'right'});
+    doc.autoTable({startY:y+3,margin:{left:M,right:M,top:32},head:[['Dia',...FIELDS.map(f=>f[1])]],body:rows.length?rows:[['—','Sem treinos','','']],
+      theme:'grid',styles:{font:'helvetica',fontSize:9,cellPadding:2.2,lineColor:[220,220,220],textColor:[20,20,20]},
+      headStyles:{fillColor:[245,184,15],textColor:[11,11,11],fontStyle:'bold'},columnStyles:{0:{cellWidth:22,fontStyle:'bold'},1:{cellWidth:53.3},2:{cellWidth:53.3},3:{cellWidth:53.4}},
+      didDrawPage:d=>{if(d.pageNumber>1&&d.cursor&&d.table.startPageNumber<d.pageNumber)head()}});
+    y=doc.lastAutoTable.finalY+12;
+  }
+  const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(140,140,140);doc.text(`${S.handle||''}   ·   página ${i} de ${n}`,W/2,290,{align:'center'})}
+  const blob=doc.output('blob');deliver(blob,`historico-aulas-${iso(new Date())}.pdf`);
+}
 
 /* ---------- form ---------- */
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -594,7 +628,7 @@ async function deliver(blob,name){
   if(dlNs){try{await dlNs.save({filename:name,data:blob});msg('Pronto: '+name+' salvo.');return true}
     catch(e){if(e?.code==='declined'){msg('Download cancelado.');return false}if(e?.code==='rate_limited'){msg('Aguarde um instante e tente de novo.');return false}}}
   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
-  $('outImg').src=url;$('out').classList.add('on');msg('Arte gerada: '+name);return true;
+  $('outImg').src=url;$('out').classList.add('on');msg('Arquivo gerado: '+name);return true;
 }
 $('dl').onclick=async()=>{
   if(renderRep())return;await document.fonts.ready;draw(ctx,cv,S.mode,S.day);
@@ -613,6 +647,7 @@ $('saveWeek').onclick=()=>{if(renderRep())return;if(storeWeek())msg('Semana de '
 $('newWeek').onclick=()=>{const last=HS.weeks.reduce((a,w)=>w.date>a?w.date:a,S.week),d=parseD(last);d.setDate(d.getDate()+7);
   if(!HS.weeks.some(w=>w.date===S.week))storeWeek();
   S.week=iso(d);S.period=periodOf(S.week);S.days=S.days.map(x=>({on:x.on,aq:'',gm:'',si:''}));fill();renderHist();upd();msg('Semana de '+ddmm(S.week)+' pronta para preencher.')};
+$('histPdf').onclick=()=>histPDF();
 $('bkOut').onclick=()=>{const data=JSON.stringify({app:'planejamento-papel',version:1,exported:iso(new Date()),...HS},null,1);deliver(new Blob([data],{type:'application/json'}),`backup-historico-${iso(new Date())}.json`)};
 $('bkIn').onchange=()=>{const f=$('bkIn').files[0];if(!f)return;f.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.weeks))throw 0;
   let n=0;for(const w of d.weeks){if(typeof w.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(w.date)||!Array.isArray(w.days))continue;
@@ -621,7 +656,7 @@ $('bkIn').onchange=()=>{const f=$('bkIn').files[0];if(!f)return;f.text().then(t=
   saveH();cloudSync();renderHist();upd();msg(n+' semana'+(n===1?'':'s')+' restaurada'+(n===1?'':'s')+' do backup.')}).catch(()=>msg('Esse arquivo não é um backup válido.'));$('bkIn').value=''};
 /* ---------- start ---------- */
 fill();renderHist();renderRep();
-if(CLOUD_URL){$('histNote').textContent='O histórico fica numa planilha na nuvem e aparece igual em todos os aparelhos conectados. O backup continua disponível como cópia extra.';
+if(CLOUD_URL){$('histNote').textContent='O histórico fica numa planilha na nuvem e aparece igual em todos os aparelhos conectados.';$('bkOut').hidden=true;$('bkIn').previousElementSibling.hidden=true;
   if(!HS.cloudInit){for(const w of HS.weeks)HS.pending[w.date]='save';HS.cloudInit=true;saveH()}
   showPin();if(HS.pin)cloudSync();else cloudStatus('Digite o código de acesso para usar o mesmo histórico em todos os aparelhos.');
   $('pinGo').onclick=()=>{const v=$('pin').value.trim();if(!v)return;HS.pin=v;saveH();showPin();cloudSync()};
