@@ -150,7 +150,7 @@ input[type=date]{width:100%;font:16px Sora,sans-serif;padding:9px 12px;border-ra
     <div id="hist"></div>
     <div class="row" style="margin-top:12px">
       <button id="newWeek">Começar próxima semana</button>
-      <button id="histPdf">Baixar histórico em PDF</button>
+      <button id="histPdf">Baixar histórico em PDF</button><span class="note" id="pdfMsg" role="status"></span>
       <button id="bkOut" hidden>Baixar backup</button>
       <label class="btn" hidden for="bkIn" style="display:inline-flex;align-items:center;margin:0;color:var(--ink);font-size:16px">Restaurar backup</label><input type="file" id="bkIn" accept=".json,application/json" hidden>
     </div>
@@ -295,13 +295,16 @@ function markDel(date){HS.pending[date]='delete';saveH();cloudSync()}
 /* ---------- histórico em PDF ---------- */
 const loadScript=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)});
 async function histPDF(){
-  const ws=[...HS.weeks].sort((a,b)=>a.date<b.date?-1:1);
-  if(!ws.length){msg('O histórico ainda está vazio.');return}
-  msg('Gerando o PDF…');
+  const all=[...HS.weeks];const curSaved=all.some(w=>w.date===S.week);
+  if(!curSaved)all.push({date:S.week,period:S.period,days:S.days,draft:true});
+  const ws=all.filter(w=>w.days.some(d=>d.on&&(d.aq||d.gm||d.si))||!w.draft).sort((a,b)=>a.date<b.date?-1:1);
+  const hm=t=>{$('pdfMsg').textContent=t;msg(t)};
+  if(!ws.length){hm('Preencha pelo menos um dia para gerar o PDF.');return}
+  hm('Gerando o PDF…');
   try{
     if(!window.jspdf)await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js');
     if(!window.jspdf.jsPDF.API.autoTable)await loadScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js');
-  }catch(e){msg('Não consegui carregar o gerador de PDF. Confira a internet e tente de novo.');return}
+  }catch(e){hm('Não consegui carregar o gerador de PDF. Confira a internet e tente de novo.');return}
   const doc=new window.jspdf.jsPDF({unit:'mm',format:'a4'}),W=210,M=14;
   const head=()=>{doc.setFillColor(11,11,11);doc.rect(0,0,W,24,'F');
     if(imgs.full){try{doc.addImage(tint(imgs.full,'#ffffff').toDataURL('image/png'),'PNG',M,4,16,16*imgs.full.height/imgs.full.width)}catch(e){}}
@@ -313,7 +316,7 @@ async function histPDF(){
     const rows=w.days.map((d,i)=>d.on?[DAYS[i],d.aq||'—',d.gm||'—',d.si||'—']:null).filter(Boolean);
     if(y>250){doc.addPage();head();y=32}
     doc.setTextColor(11,11,11);doc.setFont('helvetica','bold');doc.setFontSize(12);
-    doc.text(`Semana de ${ddmm(w.date)}/${w.date.slice(0,4)}`,M,y);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90,90,90);
+    doc.text(`Semana de ${ddmm(w.date)}/${w.date.slice(0,4)}${w.draft?'  (em preenchimento, ainda não salva)':''}`,M,y);doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90,90,90);
     doc.text(w.period||'',W-M,y,{align:'right'});
     doc.autoTable({startY:y+3,margin:{left:M,right:M,top:32},head:[['Dia',...FIELDS.map(f=>f[1])]],body:rows.length?rows:[['—','Sem treinos','','']],
       theme:'grid',styles:{font:'helvetica',fontSize:9,cellPadding:2.2,lineColor:[220,220,220],textColor:[20,20,20]},
@@ -322,7 +325,7 @@ async function histPDF(){
     y=doc.lastAutoTable.finalY+12;
   }
   const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFontSize(8);doc.setTextColor(140,140,140);doc.text(`${S.handle||''}   ·   página ${i} de ${n}`,W/2,290,{align:'center'})}
-  const blob=doc.output('blob');deliver(blob,`historico-aulas-${iso(new Date())}.pdf`);
+  const blob=doc.output('blob');const ok=await deliver(blob,`historico-aulas-${iso(new Date())}.pdf`);hm(ok?'PDF gerado.':'Download cancelado.');
 }
 
 /* ---------- form ---------- */
