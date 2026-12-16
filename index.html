@@ -149,6 +149,7 @@ input[type=date]{width:100%;font:16px Sora,sans-serif;padding:9px 12px;border-ra
     </div>
     <div id="hist"></div>
     <div class="row" style="margin-top:12px">
+      <button class="main" id="saveWeek2">Salvar esta semana no histórico</button>
       <button id="newWeek">Começar próxima semana</button>
       <button id="histPdf">Baixar histórico em PDF</button><span class="note" id="pdfMsg" role="status"></span>
       <button id="bkOut" hidden>Baixar backup</button>
@@ -162,7 +163,7 @@ input[type=date]{width:100%;font:16px Sora,sans-serif;padding:9px 12px;border-ra
     <div class="row">
       <button class="main" id="dl">Baixar JPEG</button>
       <button id="dlAll">Baixar um JPEG por dia</button>
-      <button id="saveWeek">Só salvar no histórico</button>
+      <button id="saveWeek">Salvar no histórico</button>
     </div>
     <div id="msg" role="status"></div>
     <div id="out"><small>Se o download não começar, toque e segure na imagem (celular) ou clique com o botão direito e “Salvar imagem”.</small><img id="outImg" alt="Banner gerado"></div>
@@ -245,7 +246,7 @@ function renderRep(){
   const blocked=HS.cfg.mode==='bloquear'&&reps>0;
   $('sum').className=reps?'warn rep':sims?'warn sim':'';
   $('sum').textContent=reps?`${reps} aula${reps>1?'s':''} repetida${reps>1?'s':''}${blocked?'. O download está bloqueado até mudar.':'. Confira antes de baixar.'}`:sims?`${sims} aula${sims>1?'s':''} parecida${sims>1?'s':''} com semanas anteriores.`:'';
-  for(const id of ['dl','dlAll','saveWeek'])$(id).disabled=blocked;
+  for(const id of ['dl','dlAll','saveWeek','saveWeek2'])$(id).disabled=blocked;
   const n=HS.weeks.filter(w=>w.date<S.week).length,exists=HS.weeks.some(w=>w.date===S.week);
   $('weekInfo').textContent=`${exists?'Esta semana já está no histórico (salvar de novo atualiza). ':''}${n} semana${n===1?'':'s'} anterior${n===1?'':'es'} no histórico para comparar.`;
   return blocked;
@@ -646,7 +647,7 @@ $('dlAll').onclick=async()=>{
 };
 
 
-$('saveWeek').onclick=()=>{if(renderRep())return;if(storeWeek())msg('Semana de '+ddmm(S.week)+' salva no histórico.')};
+$('saveWeek').onclick=$('saveWeek2').onclick=()=>{if(renderRep())return;if(storeWeek()){const t='Semana de '+ddmm(S.week)+' salva no histórico.';msg(t);$('pdfMsg').textContent=t}};
 $('newWeek').onclick=()=>{const last=HS.weeks.reduce((a,w)=>w.date>a?w.date:a,S.week),d=parseD(last);d.setDate(d.getDate()+7);
   if(!HS.weeks.some(w=>w.date===S.week))storeWeek();
   S.week=iso(d);S.period=periodOf(S.week);S.days=S.days.map(x=>({on:x.on,aq:'',gm:'',si:''}));fill();renderHist();upd();msg('Semana de '+ddmm(S.week)+' pronta para preencher.')};
