@@ -151,10 +151,10 @@ input[type=date]{width:100%;font:16px Sora,sans-serif;padding:9px 12px;border-ra
     <div class="row" style="margin-top:12px">
       <button id="newWeek">Começar próxima semana</button>
       <button id="histPdf">Baixar histórico em PDF</button>
-      <button id="bkOut">Baixar backup</button>
-      <label class="btn" for="bkIn" style="display:inline-flex;align-items:center;margin:0;color:var(--ink);font-size:16px">Restaurar backup</label><input type="file" id="bkIn" accept=".json,application/json" hidden>
+      <button id="bkOut" hidden>Baixar backup</button>
+      <label class="btn" hidden for="bkIn" style="display:inline-flex;align-items:center;margin:0;color:var(--ink);font-size:16px">Restaurar backup</label><input type="file" id="bkIn" accept=".json,application/json" hidden>
     </div>
-    <p class="note" id="histNote">O histórico fica guardado neste navegador. Para usar em outro aparelho, ou se for limpar o navegador, baixe o backup e restaure no outro aparelho.</p>
+    <p class="note" id="histNote">O histórico fica guardado neste navegador. Para usar em outro aparelho, ou se for limpar o navegador, baixe o histórico em PDF para guardar uma cópia.</p>
   </section>
 
   <section class="box final">
