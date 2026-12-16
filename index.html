@@ -66,6 +66,7 @@ input[type=date]{width:100%;font:16px Sora,sans-serif;padding:9px 12px;border-ra
 .hl li span{flex:1 1 220px}.hl li small{display:block}
 .hl button{min-height:40px;padding:0 14px;font-size:14px;border-width:1px}
 .final{border:2px solid var(--acc)}
+.note.bad{color:#e5484d;font-weight:600}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -141,13 +142,18 @@ input[type=date]{width:100%;font:16px Sora,sans-serif;padding:9px 12px;border-ra
       <div><label for="hWin">Comparar com</label><select id="hWin"><option value="all">Todas as semanas anteriores</option><option value="1">Só a semana passada</option><option value="2">As últimas 2 semanas</option><option value="4">As últimas 4 semanas</option><option value="8">As últimas 8 semanas</option></select></div>
       <div><label for="hMode">Quando uma aula repetir</label><select id="hMode"><option value="avisar">Só avisar</option><option value="bloquear">Bloquear o download</option></select></div>
     </div>
+    <div id="cloud">
+      <p class="note" id="cloudSt"></p>
+      <div class="row" id="cloudPin" hidden><div style="flex:1 1 220px"><label for="pin">Código de acesso do histórico</label><input type="text" id="pin" autocomplete="off"></div><button id="pinGo" style="align-self:end">Conectar</button></div>
+      <div class="row" id="cloudOff" hidden><button id="syncNow">Atualizar agora</button><button id="pinOut">Desconectar este aparelho</button></div>
+    </div>
     <div id="hist"></div>
     <div class="row" style="margin-top:12px">
       <button id="newWeek">Começar próxima semana</button>
       <button id="bkOut">Baixar backup</button>
       <label class="btn" for="bkIn" style="display:inline-flex;align-items:center;margin:0;color:var(--ink);font-size:16px">Restaurar backup</label><input type="file" id="bkIn" accept=".json,application/json" hidden>
     </div>
-    <p class="note">O histórico fica guardado neste navegador. Para usar em outro aparelho, ou se for limpar o navegador, baixe o backup e restaure no outro aparelho.</p>
+    <p class="note" id="histNote">O histórico fica guardado neste navegador. Para usar em outro aparelho, ou se for limpar o navegador, baixe o backup e restaure no outro aparelho.</p>
   </section>
 
   <section class="box final">
@@ -250,10 +256,41 @@ function renderHist(){
 }
 function storeWeek(){
   const w={date:S.week,period:S.period,days:S.days.map(d=>({on:d.on,aq:d.aq||'',gm:d.gm||'',si:d.si||''})),saved:Date.now()};
-  HS.weeks=HS.weeks.filter(x=>x.date!==S.week);HS.weeks.push(w);const ok=saveH();renderHist();renderRep();return ok;
+  HS.weeks=HS.weeks.filter(x=>x.date!==S.week);HS.weeks.push(w);const ok=saveH();renderHist();renderRep();if(CLOUD_URL)markSave(w.date);return ok;
 }
 
 if(!S.week){S.week=iso(monday(new Date()));S.period=periodOf(S.week)}
+/* ---------- histórico na nuvem (planilha do Google) ---------- */
+const CLOUD_URL='';
+HS.pending=HS.pending||{};
+let cloudBusy=false;
+function cloudStatus(t,bad){const el=$('cloudSt');if(el){el.textContent=t;el.className='note'+(bad?' bad':'')}}
+async function cloudCall(body){
+  const r=body?await fetch(CLOUD_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,pin:HS.pin})})
+    :await fetch(CLOUD_URL+(CLOUD_URL.includes('?')?'&':'?')+'pin='+encodeURIComponent(HS.pin||'')+'&t='+Date.now());
+  const j=await r.json();if(!j.ok)throw new Error(j.error||'erro');return j.weeks;
+}
+async function cloudSync(){
+  if(!CLOUD_URL||!HS.pin||cloudBusy)return;cloudBusy=true;cloudStatus('Sincronizando…');
+  try{
+    let remote=null;
+    for(const [date,act] of Object.entries(HS.pending)){
+      if(act==='save'){const w=HS.weeks.find(x=>x.date===date);if(w)remote=await cloudCall({action:'save',week:w})}
+      else remote=await cloudCall({action:'delete',date});
+      delete HS.pending[date];saveH();
+    }
+    remote=await cloudCall(null);
+    HS.weeks=remote.filter(w=>w&&typeof w.date==='string'&&Array.isArray(w.days));saveH();renderHist();renderRep();
+    const n=HS.weeks.length;cloudStatus(`Histórico na nuvem conectado · ${n} semana${n===1?'':'s'} · atualizado às ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}`);
+  }catch(e){
+    if(String(e.message)==='pin'){cloudStatus('Código de acesso errado. Confira e conecte de novo.',true);HS.pin='';saveH();showPin()}
+    else cloudStatus('Sem conexão com o histórico na nuvem agora. As mudanças ficam guardadas aqui e sobem na próxima vez.',true);
+  }finally{cloudBusy=false}
+}
+function showPin(){const ok=!!(CLOUD_URL&&HS.pin);$('cloudPin').hidden=!CLOUD_URL||ok;$('cloudOff').hidden=!ok}
+function markSave(date){HS.pending[date]='save';saveH();cloudSync()}
+function markDel(date){HS.pending[date]='delete';saveH();cloudSync()}
+
 /* ---------- form ---------- */
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 $('days').innerHTML=DAYS.map((d,i)=>`<div class="day" id="day${i}">
@@ -290,7 +327,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.p){S.colors={...PRESETS[b.dataset.p]};fill();upd()}
   if(b.dataset.open){const w=HS.weeks.find(x=>x.date===b.dataset.open);if(w){S.week=w.date;S.period=w.period;S.days=w.days.map(d=>({...d}));fill();renderHist();upd();msg('Semana de '+ddmm(w.date)+' aberta.')}}
-  if(b.dataset.del){if(b.dataset.armed){HS.weeks=HS.weeks.filter(x=>x.date!==b.dataset.del);saveH();renderHist();upd();msg('Semana apagada do histórico.')}else{b.dataset.armed='1';b.textContent='Confirmar?'}}
+  if(b.dataset.del){if(b.dataset.armed){HS.weeks=HS.weeks.filter(x=>x.date!==b.dataset.del);saveH();if(CLOUD_URL)markDel(b.dataset.del);renderHist();upd();msg('Semana apagada do histórico.')}else{b.dataset.armed='1';b.textContent='Confirmar?'}}
   if(b.dataset.copy){const i=+b.dataset.copy;S.days[i]={...S.days[i-1]};fill();upd()}
 });
 const setFmt=v=>()=>{S.fmt=v;fill();upd()};
@@ -580,10 +617,18 @@ $('bkOut').onclick=()=>{const data=JSON.stringify({app:'planejamento-papel',vers
 $('bkIn').onchange=()=>{const f=$('bkIn').files[0];if(!f)return;f.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.weeks))throw 0;
   let n=0;for(const w of d.weeks){if(typeof w.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(w.date)||!Array.isArray(w.days))continue;
     const clean={date:w.date,period:String(w.period||''),days:DAYS.map((_,i)=>{const x=w.days[i]||{};return{on:!!x.on,aq:String(x.aq||''),gm:String(x.gm||''),si:String(x.si||'')}}),saved:+w.saved||Date.now()};
-    HS.weeks=HS.weeks.filter(x=>x.date!==clean.date);HS.weeks.push(clean);n++}
-  saveH();renderHist();upd();msg(n+' semana'+(n===1?'':'s')+' restaurada'+(n===1?'':'s')+' do backup.')}).catch(()=>msg('Esse arquivo não é um backup válido.'));$('bkIn').value=''};
+    HS.weeks=HS.weeks.filter(x=>x.date!==clean.date);HS.weeks.push(clean);if(CLOUD_URL)HS.pending[clean.date]='save';n++}
+  saveH();cloudSync();renderHist();upd();msg(n+' semana'+(n===1?'':'s')+' restaurada'+(n===1?'':'s')+' do backup.')}).catch(()=>msg('Esse arquivo não é um backup válido.'));$('bkIn').value=''};
 /* ---------- start ---------- */
 fill();renderHist();renderRep();
+if(CLOUD_URL){$('histNote').textContent='O histórico fica numa planilha na nuvem e aparece igual em todos os aparelhos conectados. O backup continua disponível como cópia extra.';
+  if(!HS.cloudInit){for(const w of HS.weeks)HS.pending[w.date]='save';HS.cloudInit=true;saveH()}
+  showPin();if(HS.pin)cloudSync();else cloudStatus('Digite o código de acesso para usar o mesmo histórico em todos os aparelhos.');
+  $('pinGo').onclick=()=>{const v=$('pin').value.trim();if(!v)return;HS.pin=v;saveH();showPin();cloudSync()};
+  $('syncNow').onclick=()=>cloudSync();
+  $('pinOut').onclick=()=>{HS.pin='';saveH();showPin();cloudStatus('Este aparelho saiu do histórico na nuvem.')};
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')cloudSync()});
+}else $('cloud').hidden=true;
 Promise.all([loadImg(S.logo),loadImg(S.photo),loadImg(LOGO_FULL),loadImg(LOGO_MARK)]).then(([l,p,f,m])=>{imgs.logo=l;imgs.photo=p;imgs.full=f;imgs.mark=m;upd()});
 draw(ctx,cv,S.mode,S.day);
 Promise.all([document.fonts.load(`80px Anton`),document.fonts.load(`800 30px Sora`),document.fonts.load(`700 20px Sora`)]).then(()=>draw(ctx,cv,S.mode,S.day)).catch(()=>{});
