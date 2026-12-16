@@ -261,7 +261,7 @@ function storeWeek(){
 
 if(!S.week){S.week=iso(monday(new Date()));S.period=periodOf(S.week)}
 /* ---------- histórico na nuvem (planilha do Google) ---------- */
-const CLOUD_URL='';
+const CLOUD_URL='https://script.google.com/macros/s/AKfycbwZfsNI5_G8BzpLxFAb6qeenEsFn7KFVu9rVO5RGvHU9nGIIQ9NdKtZabT5xZuoiBBT/exec';
 HS.pending=HS.pending||{};
 let cloudBusy=false;
 function cloudStatus(t,bad){const el=$('cloudSt');if(el){el.textContent=t;el.className='note'+(bad?' bad':'')}}
